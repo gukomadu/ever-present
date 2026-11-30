@@ -248,11 +248,9 @@
        because photo contrast cannot be computed reliably,
        the wash is held at the strong end and its final
        strength is a founder phone-test call. No animation. */
-    --room-photo:url("bg-day.jpg");
     /* v2.0 S11 (art value): the scene's focal band — by day
        the sky/horizon third sits in the room's open upper
        area; the wash itself is untouched (frozen) */
-    --room-pos:32%;
     --room-wash:rgba(255,255,255,.52);
     --room-wash-low:rgba(255,255,255,.70);
     --room-wash-grad:linear-gradient(180deg, rgba(255,255,255,.48) 0%, var(--room-wash) 52%, var(--room-wash-low) 100%);
@@ -366,10 +364,8 @@
          treatment: an indigo wash at .56 through the room,
          strengthening to .70 at the floor. The veil starts
          from that wash; no animation. */
-      --room-photo:url("bg-night.jpg");
       /* v2.0 S11: by night the blossoms and the tower sit
          higher in the room — center 22% */
-      --room-pos:22%;
       --room-wash:rgba(13,18,48,.56);
       --room-wash-low:rgba(13,18,48,.70);
       --room-wash-grad:linear-gradient(180deg, rgba(13,18,48,.52) 0%, var(--room-wash) 52%, var(--room-wash-low) 100%);
@@ -445,11 +441,11 @@
     height:100vh; height:100dvh; height:var(--ep-h, 100dvh);
     display:flex; flex-direction:column; overflow:hidden;
     background-color:var(--paper);
-    background-image:var(--room-wash-grad), var(--room-photo);
-    background-position:center center, center var(--room-pos);
-    background-size:auto, cover;
-    background-repeat:no-repeat, no-repeat;
-    background-attachment:fixed, fixed;
+    background-image:var(--room-wash-grad);
+    background-position:center center;
+    background-size:auto;
+    background-repeat:no-repeat;
+    background-attachment:fixed;
     font-family:var(--sans);
     /* v1.33: the sleek tuning — tight tracking on the body,
        leading at 1.5 (was 26px ≈ 1.53). v1.37: the reading
@@ -478,11 +474,11 @@
      at its right, and Help exactly centered between them. */
   .top-band{
     flex:none;
-    background-image:var(--room-veil-grad), var(--room-photo);
-    background-position:center center, center var(--room-pos);
-    background-size:auto, cover;
-    background-repeat:no-repeat, no-repeat;
-    background-attachment:fixed, fixed;
+    background-image:var(--room-veil-grad);
+    background-position:center center;
+    background-size:auto;
+    background-repeat:no-repeat;
+    background-attachment:fixed;
   }
   .top-band-in{
     max-width:680px; margin:0 auto;
@@ -1212,7 +1208,7 @@
   @media (min-width:640px){
     body{
       align-items:center;
-      background-image:var(--room-outer-grad), var(--room-photo);
+      background-image:var(--room-outer-grad);
     }
     .top-band, .wrap{
       width:100%; max-width:480px;
@@ -1221,30 +1217,27 @@
     }
     .top-band-in{max-width:480px}
     .wrap{
-      background-image:var(--room-wash-grad), var(--room-photo);
-      background-position:center center, center var(--room-pos);
-      background-size:auto, cover;
-      background-repeat:no-repeat, no-repeat;
-      background-attachment:fixed, fixed;
+      background-image:var(--room-wash-grad);
+      background-position:center center;
+      background-size:auto;
+      background-repeat:no-repeat;
+      background-attachment:fixed;
     }
   }
   @media (min-width:640px) and (prefers-color-scheme: dark){
     .top-band{
-      background-image:var(--room-night-soft), var(--room-veil-grad), var(--room-photo);
-      /* v2.0 S11: three layers need three positions, or the
-         photo layer would inherit the first and lose the
-         night's focal placement */
-      background-position:center center, center center, center var(--room-pos);
-      background-size:auto, auto, cover;
-      background-repeat:no-repeat, no-repeat, no-repeat;
-      background-attachment:fixed, fixed, fixed;
+      background-image:var(--room-night-soft), var(--room-veil-grad);
+      background-position:center center, center center;
+      background-size:auto, auto;
+      background-repeat:no-repeat, no-repeat;
+      background-attachment:fixed, fixed;
     }
     .wrap{
-      background-image:var(--room-night-soft), var(--room-wash-grad), var(--room-photo);
-      background-position:center center, center center, center var(--room-pos);
-      background-size:auto, auto, cover;
-      background-repeat:no-repeat, no-repeat, no-repeat;
-      background-attachment:fixed, fixed, fixed;
+      background-image:var(--room-night-soft), var(--room-wash-grad);
+      background-position:center center, center center;
+      background-size:auto, auto;
+      background-repeat:no-repeat, no-repeat;
+      background-attachment:fixed, fixed;
     }
   }
 
@@ -1258,10 +1251,10 @@
   .bootveil{
     position:fixed; inset:0; z-index:120; pointer-events:none;
     display:flex; align-items:center; justify-content:center;
-    background-image:var(--room-wash-grad), var(--room-photo);
-    background-position:center center, center var(--room-pos);
-    background-size:auto, cover; background-repeat:no-repeat, no-repeat;
-    background-attachment:fixed, fixed;
+    background-image:var(--room-wash-grad);
+    background-position:center center;
+    background-size:auto; background-repeat:no-repeat;
+    background-attachment:fixed;
     transition:opacity .45s ease;
   }
   .bootveil .bootword{font-size:30px; font-weight:700; letter-spacing:-.02em; color:var(--ink); font-family:var(--sans)}
@@ -1492,11 +1485,9 @@ function piecesUnderEffigy(){
 }
 
 /* ================= v3.2 — THE EFFIGY DISPLAY (Gap 5) =================
-   The founder's coupling, made visible (his words, 2026-10-28):
-   "I want all my day's effort, soothe and drive to affect the
-   effigy. The more I soothe myself and improve my drive, the
-   more the effigy is being demoted, dismantled, devalued." The
-   demotion is figured from what the record already holds —
+   The coupling, made visible: the person's recorded soothe
+   and drive feed the effigy's demotion. The demotion is
+   figured from what the record already holds —
    nothing new is counted about the person:
      · settled receipts — things they said, checked against what
        happened: the mulch. Each one takes the most off the post.
@@ -1520,21 +1511,6 @@ var EFFIGY_STAGES = [
   {min:25, name:"Coming apart",      line:"The post is coming apart — more of it lies on the ground than stands on the frame."},
   {min:40, name:"Down to the frame", line:"The post is down to the frame — mostly sticks now."},
   {min:60, name:"Mostly mulch",      line:"The post is mostly mulch — what’s left of it is feeding your field."}
-];
-/* ---- v3.5: THE INSCRIPTION ON THE POST (2026-11-01) ----
-   The founder's message TO the effigy, in his words, in three
-   tenses — an aikido move: their constant watching is
-   conscripted as testimony. The effigy is double-sided: one
-   face to Halloween, one face to the person (a self-trust
-   activation on his own post). It is card content only — no
-   constitution change. It rides on the post card beneath the
-   condition line and in the facts the live voice receives,
-   exactly as written: no explanation, no caption. */
-var EFFIGY_INSCRIPTION = [
-  "You will be proud of me.",
-  "You are already proud of me — you are here, in my perception.",
-  "You are being proud of me — I’m building a fulfilling life.",
-  "You will be proud of me — because of all my past, present and future receipts."
 ];
 function effigyCounts(){
   var stock = playlist.songs.length
@@ -1591,7 +1567,6 @@ function effigyFactsLine(){
   var st = effigyState();
   var names = piecesUnderEffigy().map(function(p){ return p.name; });
   return "The post (his standing effigy of Halloween), as it stands: " + st.line
-    + " Inscribed on the post: " + EFFIGY_INSCRIPTION.join(" ")
     + " Hanging on it: " + (names.length ? names.join(", ") : "nothing yet") + "."
     + " Gone to mulch: " + st.counts.settled + (st.counts.settled === 1 ? " thing" : " things")
     + " they said, checked against what happened."
@@ -11694,12 +11669,6 @@ function effigyCardHTML(m){
   var st = effigyState();
   var rack = piecesUnderEffigy();
   var h = '<p style="margin:4px 0">' + esc(st.line) + '</p>';
-  /* v3.5: the inscription — his message to the effigy, carved
-     on the post itself, beneath the condition it stands in */
-  h += '<div class="cardblock" style="margin-top:10px">'
-    + '<p style="margin:2px 0"><strong>' + esc(EFFIGY_INSCRIPTION[0]) + '</strong></p>'
-    + EFFIGY_INSCRIPTION.slice(1).map(function(l){ return '<p class="small" style="margin:2px 0">' + esc(l) + '</p>'; }).join("")
-    + '</div>';
   h += '<p class="hub-label" style="margin-top:12px">Hanging on it' + (rack.length ? ' (' + rack.length + ')' : '') + '</p>';
   if(rack.length){
     h += '<p style="margin:4px 0">' + rack.map(function(p){ return esc(p.name); }).join(' · ') + '</p>';
