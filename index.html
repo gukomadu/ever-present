@@ -7746,10 +7746,14 @@ function liveProviderLabel(){
   if(liveai && liveai.provider === "gemini") return "Google Gemini";
   return "Anthropic";
 }
-function noteLiveKeyFailure(){
+function noteLiveKeyFailure(detail){
   if(sessionLiveFailNote) return;
   sessionLiveFailNote = true;
-  pushMsg({type:"companion", text:"My live voice isn’t connecting — check my key in Settings. I’m still here, and your record is still yours."});
+  /* v3.14: the note names what actually happened — the provider and,
+     for an HTTP refusal, its status — once per session, so a silent
+     fallback is never mistaken for the live voice simply being quiet. */
+  var why = detail ? " — " + detail : " — check my key in Settings";
+  pushMsg({type:"companion", text:"My live voice isn’t connecting" + why + ". I’m still here, and your record is still yours."});
 }
 /* ---- the constitution: the app's laws, as the model's instructions ---- */
 /* ================================================================
@@ -8328,7 +8332,10 @@ function fetchLiveReply(){
   }
   return req.then(function(r){
     if(!r.ok){
-      if(r.status === 401 || r.status === 403) noteLiveKeyFailure();
+      /* v3.14: every HTTP refusal is surfaced once, with its status —
+         not only 401/403 — so the person can see why the live voice
+         fell back instead of getting a bare template line. */
+      noteLiveKeyFailure(liveProviderLabel() + " answered " + r.status);
       return null;
     }
     return r.json();
@@ -8337,7 +8344,10 @@ function fetchLiveReply(){
     var t = parse(j);
     t = (t == null ? "" : String(t)).trim();
     return t || null;
-  }).catch(function(){ return null; });
+  }).catch(function(){
+    noteLiveKeyFailure(liveProviderLabel() + " couldn’t be reached");
+    return null;
+  });
 }
 /* ===== §6 — THE LIVE-TURN ECONOMY =====
    HYBRID ROUTING, code-enforced: the live model is spent ONLY on substantive conversational turns — free talk reaching the conversational lanes (life, pour, relay, shrug, protest-witness), organizing sessions, meta-talk and corrections, and the briefings' spoken layer that rides them. Mechanical turns NEVER call the API, even with live mode on: the social lane (greetings, thanks, bare acknowledgments), card and chip interactions, settings and ladder flows, receipts confirmations, and every turn the template machinery already resolves deterministically stay template. The class is set where the turn originates (the send dispatch, the chip dispatcher) and enforced HERE, at the single gate every live call passes through. ===== */
@@ -8855,7 +8865,14 @@ function bindThread(){
         saveLiveai(); render();
       }
       else if(act === "livesave"){
-        var lk = el("liveKey"), lm = el("liveModel");
+        /* Fix 2026-12-06: every Settings card used to render the same
+           id="liveKey"/"liveModel", so getElementById always read the
+           FIRST card's (empty) box — pasting into a newer card never
+           saved. Read the inputs from THIS card, the one whose Save
+           button was tapped. */
+        var card = (b && b.closest) ? b.closest(".bubble") : null;
+        var lk = card ? card.querySelector('input[aria-label="Your API key"]') : el("liveKey");
+        var lm = card ? card.querySelector('input[aria-label="Model name"]') : el("liveModel");
         if(lk) liveai.key = lk.value.trim();
         if(lm && lm.value.trim()) liveai.model = lm.value.trim();
         saveLiveai();
@@ -10857,9 +10874,9 @@ function liveSettingsHTML(m){
     + '<button type="button" class="chip'+(L.provider === "openai" ? " on" : "")+'" data-tchip="'+m.id+':liveprov:openai">OpenAI</button>'
     + '<button type="button" class="chip'+(L.provider === "gemini" ? " on" : "")+'" data-tchip="'+m.id+':liveprov:gemini">Gemini</button></div>';
   h += '<p class="field-label">Your API key</p>';
-  h += '<input type="password" class="txt" id="liveKey" value="'+esc(L.key || "")+'" placeholder="Paste your API key" autocomplete="off" aria-label="Your API key">';
+  h += '<input type="password" class="txt" id="liveKey-'+m.id+'" value="'+esc(L.key || "")+'" placeholder="Paste your API key" autocomplete="off" aria-label="Your API key">';
   h += '<p class="field-label">Model</p>';
-  h += '<input type="text" class="txt" id="liveModel" value="'+esc(L.model || "")+'" placeholder="Model name" autocomplete="off" aria-label="Model name">';
+  h += '<input type="text" class="txt" id="liveModel-'+m.id+'" value="'+esc(L.model || "")+'" placeholder="Model name" autocomplete="off" aria-label="Model name">';
   h += '<div class="chiprow">'
     + '<button type="button" class="chip" data-tchip="'+m.id+':livesave">Save key &amp; model</button>'
     + '<button type="button" class="chip" data-tchip="'+m.id+':livetoggle">' + (L.on ? "Turn live voice off" : "Turn live voice on") + '</button></div>';
