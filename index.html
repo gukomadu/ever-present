@@ -7955,6 +7955,31 @@ function noteLookupMessage(text, query){
     render();
   });
 }
+
+/* ---- music, brought into the conversation ----
+   From the person's own shelf only — their playlist, their
+   songs, one tap to hear it through the service they already
+   use (the same Play-it door Help uses). Offered, never
+   pushed: music is the wordless channel, for when words are
+   hard. Nothing is hosted here. */
+function musicAskIn(text){
+  var t = String(text || "").toLowerCase();
+  if(/\b(play|put on|bring|send)\b.*\b(music|song|track)\b/.test(t)) return true;
+  if(/\b(i need|i want|give me)\b.*\b(music|a song)\b/.test(t)) return true;
+  if(/^\s*music\s*$/.test(t)) return true;
+  return false;
+}
+function noteMusicMessage(text){
+  sessionHold = true;
+  var song = helpSongForMoment();
+  if(!song){
+    pushMsg({type:"companion", text:"Your shelf has no songs yet — it's yours to stock. Tell me a song that's yours and I'll keep it here, ready for the moments words are hard."});
+    return;
+  }
+  pushMsg({type:"companion", fbKind:"musicoffer",
+    text:"From your shelf — “" + song.title + "”" + (song.artist ? " by " + song.artist : "")
+      + (song.note ? ". " + song.note : "") + "\nPlay it: " + helpPlayURL(song)});
+}
 function notAloneIn(text){
   var raw = String(text || "");
   var t = " " + raw.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ") + " ";
@@ -9073,6 +9098,12 @@ function sendThreadText(){
   if(lookupQuery){
     pushMsg({type:"person", text:text});
     noteLookupMessage(text, lookupQuery);
+    render();
+    return;
+  }
+  if(musicAskIn(text)){
+    pushMsg({type:"person", text:text});
+    noteMusicMessage(text);
     render();
     return;
   }
