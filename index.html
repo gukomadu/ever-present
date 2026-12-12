@@ -974,7 +974,7 @@ function connectionsBlank(){ return {shown:{}, lastTs:0}; } /* connections alrea
 function playlistBlank(){ return {songs:[], seed:"", seedRestUntil:0, growTs:0}; } /* the co-built playlist (v1.13): songs + the seed/growth doors' state */
 function mediaBlank(){ return {clips:[]}; } /* self-recordings (v1.17): metadata only — the clips themselves live in IndexedDB, never localStorage */
 function applockBlank(){ return {hash:"", salt:"", scheme:""}; } /* v2.7: only the scrambled form of the code is ever stored */
-function prefsBlank(){ return {reminderHour:-1}; } /* v2.7: -1 = no reminder (the default); 0–23 = the person's own hour */
+function prefsBlank(){ return {reminderHour:-1, voiceOn:false, reminders:[]}; } /* v2.7: -1 = no reminder (the default); 0–23 = the person's own hour */
 
 var companion = storeLoad(K.companion, companionBlank);
 var atlas     = storeLoad(K.atlas, atlasBlank);
@@ -1030,6 +1030,8 @@ if(typeof applock.salt !== "string") applock.salt = "";
 var prefs = storeLoad(K.prefs, prefsBlank);
 if(!prefs || typeof prefs !== "object") prefs = prefsBlank();
 if(typeof prefs.reminderHour !== "number") prefs.reminderHour = -1;
+if(typeof prefs.voiceOn !== "boolean") prefs.voiceOn = false;
+if(!Array.isArray(prefs.reminders)) prefs.reminders = [];
 
 function saveCompanion(){ storeSave(K.companion, companion); }
 function saveAtlas(){ storeSave(K.atlas, atlas); }
@@ -1937,11 +1939,78 @@ function saveThread(){
   if(thread.messages.length > 300) thread.messages = thread.messages.slice(thread.messages.length - 300);
   storeSave(K.thread, thread);
 }
+/* ---- voice: Keeper speaks, the person can talk ----
+   Speech out is the phone's own voice (speechSynthesis): free,
+   private, works offline, nothing leaves the phone. Speech in
+   is the browser's recognition where it exists; the transcript
+   lands in the thread as the person's own words, exactly like
+   typing — the app records and stores no audio. */
+function voiceOutAvailable(){
+  return typeof window !== "undefined" && "speechSynthesis" in window
+    && typeof SpeechSynthesisUtterance !== "undefined";
+}
+function voiceInAvailable(){
+  return typeof window !== "undefined"
+    && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+function speakText(text){
+  if(!voiceOutAvailable()) return false;
+  var clean = String(text || "").replace(/https:\/\/\S+/g, "the link in the message").trim();
+  if(!clean) return false;
+  try{
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(clean.slice(0, 1200));
+    u.rate = 1;
+    window.speechSynthesis.speak(u);
+    return true;
+  }catch(e){ return false; }
+}
+function startVoiceInput(){
+  if(!voiceInAvailable()){
+    pushMsg({type:"companion", text:"This browser can't listen for speech — typing still works, and everything you write lands the same way. On Android Chrome, the Talk button can hear you."});
+    render();
+    return;
+  }
+  try{
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var rec = new Rec();
+    rec.lang = (navigator && navigator.language) || "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = function(ev){
+      var t = "";
+      try{ t = ev.results[0][0].transcript || ""; }catch(e){}
+      t = t.trim();
+      if(!t) return;
+      var ta = el("threadInput");
+      if(ta){ ta.value = t; sendThreadText(); }
+    };
+    rec.onerror = function(){
+      pushMsg({type:"companion", text:"I couldn't hear that clearly — nothing was kept. Try again, or type it; either way it lands in your words."});
+      render();
+    };
+    rec.start();
+  }catch(e){
+    pushMsg({type:"companion", text:"This browser can't listen for speech — typing still works, and everything you write lands the same way."});
+    render();
+  }
+}
+function voiceSettingsHTML(m){
+  var h = '<hr class="divider"><p style="margin:4px 0"><strong>Voice</strong></p>';
+  h += '<p class="small" style="margin:4px 0">Keeper can speak replies aloud in your phone’s own voice — that stays on this phone, free and offline. Every reply also carries a Listen chip. And the Talk button by the writing box lets you talk instead of type where your browser can listen; only the words you send are kept, as your message — the app records no audio. Honest note: some browsers (Chrome included) send speech to their maker’s service to turn it into words.</p>';
+  h += '<p class="small muted" style="margin:4px 0">Speaking replies: <strong>' + (prefs.voiceOn ? "On" : "Off") + '</strong>'
+    + ' · Listening: ' + (voiceInAvailable() ? "available in this browser" : "not available in this browser") + '</p>';
+  h += '<div class="chiprow"><button type="button" class="chip" data-tchip="'+m.id+':voicetoggle">'
+    + (prefs.voiceOn ? "Stop speaking replies" : "Speak replies aloud") + '</button></div>';
+  return h;
+}
 function pushMsg(m){
   m.id = m.id || uid();
   m.ts = m.ts || Date.now();
   thread.messages.push(m);
   saveThread();
+  if(m.type === "companion" && m.text && typeof prefs !== "undefined" && prefs.voiceOn)
+    speakText(m.text);
   return m;
 }
 function threadMsgById(id){
@@ -5589,6 +5658,7 @@ function threadMsgHTML(m){
         + '<button type="button" class="chip" data-tchip="'+m.id+':imptalk">Talk it through</button></div>';
     }
     if(m.imposedRest) ch += '<div style="margin-top:6px">'+esc(m.imposedRest)+'</div>';
+    if(m.text) ch += '<div class="chiprow"><button type="button" class="chip" data-tchip="'+m.id+':listen">Listen</button></div>';
     /* the post's offer (v3.2): one quiet door on its own bubble —
        a costume was just hung and Keeper offers the showing;
        once he answers, the chips rest */
@@ -6312,6 +6382,7 @@ function composerHTML(){
     + '<div class="composer-row">'
     + '<button type="button" class="btn secondary attach-btn" id="threadAttach" aria-label="Attach" aria-haspopup="menu" aria-expanded="false">'+ATTACH_GLYPH+'</button>'
     + '<textarea id="threadInput" rows="1" placeholder="'+ph+'" aria-label="Talk with your companion" enterkeyhint="send"></textarea>'
+    + '<button type="button" class="btn secondary" id="threadTalk" aria-label="Talk instead of typing">Talk</button>'
     + '<button type="button" class="btn secondary record-btn" id="threadRecord" aria-label="Record yourself">'+RECORD_GLYPH+'</button></div></div>';
 }
 /* ---- v2.0: the conversation anatomy (parity map rows
@@ -8942,6 +9013,8 @@ function bindThread(){
   bindAttachInput("threadAttachCamera", handleAttachFile);
   bindAttachInput("threadAttachVideo", handleAttachVideo);
   bindAttachInput("threadAttachAny", handleAttachAnyFile);
+  var talkBtn = el("threadTalk");
+  if(talkBtn) talkBtn.addEventListener("click", function(){ startVoiceInput(); });
   var ta = el("threadInput");
   if(ta) ta.addEventListener("keydown", function(ev){
     if(ev.key === "Enter" && !ev.shiftKey){ ev.preventDefault(); sendThreadText(); }
@@ -8954,7 +9027,16 @@ function bindThread(){
       var m = threadMsgById(parts[0]);
       var act = parts[1];
       bumpDoor(act);
-      if(act === "write"){ startWriteChoices(); }
+      if(act === "listen" && m){ speakText(m.text || ""); }
+      else if(act === "voicetoggle"){
+        prefs.voiceOn = !prefs.voiceOn; savePrefs();
+        if(!prefs.voiceOn && voiceOutAvailable()){ try{ window.speechSynthesis.cancel(); }catch(e){} }
+        pushMsg({type:"companion", text: prefs.voiceOn
+          ? "I'll speak my replies aloud, in this phone's own voice. The Listen chip on any message replays it."
+          : "Quiet again — replies in writing only. The Listen chip still works on any message."});
+        render();
+      }
+      else if(act === "write"){ startWriteChoices(); }
       else if(act === "figreceipts"){ postFiguredReceipts(); render(); }
       else if(act === "journal"){ postJournalCard("week"); render(); }
       else if(act === "map"){ postMapCard(0); render(); }
@@ -11094,6 +11176,7 @@ function settingsCardHTML(m){
     + '<button type="button" class="chip" data-tchip="'+m.id+':eraseask">Erase everything</button></div>';
   h += '<p class="small muted" style="margin:4px 0">Plain text and Markdown are yours to read anywhere — the journal and the receipts, in words, not the app’s internal format. The full export above is the one that can come back through Import.</p>';
   h += liveSettingsHTML(m);
+  h += voiceSettingsHTML(m);
   h += lockSettingsHTML(m); /* v2.7 (#14) */
   h += reminderSettingsHTML(m); /* v2.7 (#7) */
   /* v2.0 (parity map row 6): the wordmark titles Settings */
