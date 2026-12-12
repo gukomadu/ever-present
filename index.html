@@ -5609,7 +5609,10 @@ function threadMsgHTML(m){
        path as the day-page players). If the photo was taken
        off the day's page, the bubble goes with it. */
     if(!mediaClipById(m.clipId) && !mediaURLCache[m.clipId]) return "";
-    return '<div class="msg me"><div class="bubble photo"><img data-media-src="'+m.clipId+'" alt="A photo you attached"></div></div>';
+    return '<div class="msg me"><div class="bubble photo"><img data-media-src="'+m.clipId+'" alt="A photo you attached">'
+      + (m.shownToKeeper ? '<div class="small muted" style="margin-top:4px">Shown to your companion.</div>'
+        : '<div class="chiprow"><button type="button" class="chip" data-tchip="'+m.id+':showphoto">Show your companion this photo</button></div>')
+      + '</div></div>';
   }
   if(m.type === "genimage"){
     if(!mediaClipById(m.clipId) && !mediaURLCache[m.clipId]) return "";
@@ -7738,6 +7741,65 @@ function noteImageMessage(text, prompt){
     render();
   });
 }
+
+/* ---- showing Keeper a photo (per-act, by the person's tap) ----
+   The photo stays on this phone; only when the person taps
+   "Show your companion this photo" does it go through Ever
+   Present's server to Google for that one reply. It is not
+   stored on the server. Live off = the photo never leaves. */
+function blobToBase64(blob){
+  return new Promise(function(resolve, reject){
+    var r = new FileReader();
+    r.onload = function(){
+      var s = String(r.result || "");
+      resolve(s.indexOf(",") !== -1 ? s.split(",")[1] : s);
+    };
+    r.onerror = function(){ reject(new Error("read failed")); };
+    r.readAsDataURL(blob);
+  });
+}
+function showPhotoToKeeper(m){
+  if(!liveUseBackend()){
+    pushMsg({type:"companion", text:"I can't look at photos while live is off — showing me one sends it through Ever Present's server to Google for that reply, and off means everything stays on this phone. It's kept here either way."});
+    render();
+    return;
+  }
+  var getBlob = EPMedia.get(m.clipId).then(function(rec){
+    if(rec && rec.blob) return rec.blob;
+    if(mediaURLCache[m.clipId]) return fetch(mediaURLCache[m.clipId]).then(function(r){ return r.blob(); });
+    return null;
+  });
+  pushMsg({type:"typing"});
+  render();
+  getBlob.then(function(blob){
+    if(!blob) throw new Error("no photo bytes");
+    return blobToBase64(blob).then(function(data){
+      return liveFetch(EP_LIVE_BACKEND_URL.replace(/\/+$/, "") + "/vision", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({
+          system: buildLivePacket().system,
+          text: "I am showing you this photo.",
+          image: {mime: blob.type || "image/jpeg", data: data}
+        })
+      });
+    });
+  }).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      thread.messages = thread.messages.filter(function(x){ return x.type !== "typing"; });
+      if(r.ok && j.text){
+        m.shownToKeeper = true; saveThread();
+        pushMsg({type:"companion", live:true, text:j.text});
+      } else {
+        pushMsg({type:"companion", text:"I couldn't look at that photo just now — the service didn't answer. It's kept on this phone, and nothing was stored on the server. Try again in a bit."});
+      }
+      render();
+    });
+  }).catch(function(){
+    thread.messages = thread.messages.filter(function(x){ return x.type !== "typing"; });
+    pushMsg({type:"companion", text:"I couldn't look at that photo just now. It's kept on this phone, and nothing was stored on the server."});
+    render();
+  });
+}
 function notAloneIn(text){
   var raw = String(text || "");
   var t = " " + raw.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ") + " ";
@@ -9027,7 +9089,8 @@ function bindThread(){
       var m = threadMsgById(parts[0]);
       var act = parts[1];
       bumpDoor(act);
-      if(act === "listen" && m){ speakText(m.text || ""); }
+      if(act === "showphoto" && m){ showPhotoToKeeper(m); }
+      else if(act === "listen" && m){ speakText(m.text || ""); }
       else if(act === "voicetoggle"){
         prefs.voiceOn = !prefs.voiceOn; savePrefs();
         if(!prefs.voiceOn && voiceOutAvailable()){ try{ window.speechSynthesis.cancel(); }catch(e){} }
