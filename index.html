@@ -5430,6 +5430,7 @@ function ensureThread(){
   /* v2.7: the owner's reminder (#7) and the evening close (#4)
      ride the day's opens — each gated, each at most once a day */
   maybePostReminder();
+  maybePostDueReminders();
   maybePostEveningClose();
   /* v2.8: the waking initiation rides after them — on a long
      gap's return it meets the gap; on an open where the close
@@ -7800,6 +7801,116 @@ function showPhotoToKeeper(m){
     render();
   });
 }
+
+/* ---- reminders kept in conversation ----
+   The person asks in their own words; the reminder is stored
+   on this phone and brought back in this thread at its time.
+   A browser notification fires only if the person has already
+   granted that permission — never to anyone else, never as
+   surveillance, no streaks and no guilt when one passes. */
+function parseReminderAsk(text){
+  var t = String(text || "").trim();
+  var low = t.toLowerCase();
+  if(/\b(what|list|show).*\breminders?\b/.test(low) || /^reminders?\??$/.test(low))
+    return {kind:"list"};
+  if(/\b(cancel|clear|delete|remove)\b.*\breminders?\b/.test(low))
+    return {kind:"cancel"};
+  var m = low.match(/^(?:please\s+)?(remind me|check on me|wake me|nudge me)\b(.*)$/);
+  if(!m) return null;
+  var rest = m[2] || "";
+  var now = new Date();
+  var when = null;
+  var inM = rest.match(/\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\b/);
+  var atM = rest.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/);
+  if(inM){
+    var n = parseInt(inM[1], 10);
+    when = new Date(now.getTime() + n * (/hour|hr/.test(inM[2]) ? 3600000 : 60000));
+  } else if(/tomorrow morning/.test(rest)){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0);
+  } else if(/tomorrow evening/.test(rest)){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 19, 0);
+  } else if(/\btomorrow\b/.test(rest) && atM){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1,
+      hour24(atM), parseInt(atM[2] || "0", 10));
+  } else if(/\btomorrow\b/.test(rest)){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0);
+  } else if(/\btonight\b/.test(rest)){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 20, 0);
+    if(when <= now) when = new Date(now.getTime() + 3600000);
+  } else if(atM){
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
+      hour24(atM), parseInt(atM[2] || "0", 10));
+    if(when <= now) when = new Date(when.getTime() + 86400000);
+  }
+  if(!when) return {kind:"when"};
+  var what = rest
+    .replace(/\bin\s+\d+\s*(minutes?|mins?|hours?|hrs?)\b/, "")
+    .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/, "")
+    .replace(/\b(tomorrow morning|tomorrow evening|tomorrow|tonight)\b/, "")
+    .replace(/^\s*(to|about)\s+/, "").trim();
+  if(m[1] === "check on me" && !what) what = "check in with you";
+  return {kind:"set", ts:when.getTime(), text:what || "this"};
+  function hour24(mm){
+    var h = parseInt(mm[1], 10);
+    if(mm[3] === "pm" && h < 12) h += 12;
+    if(mm[3] === "am" && h === 12) h = 0;
+    return h;
+  }
+}
+function reminderWhenWords(ts){
+  var d = new Date(ts), now = new Date();
+  var time = d.toLocaleTimeString(undefined, {hour:"numeric", minute:"2-digit"});
+  var sameDay = d.toDateString() === now.toDateString();
+  var tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if(sameDay) return "today at " + time;
+  if(d.toDateString() === tmr.toDateString()) return "tomorrow at " + time;
+  return d.toLocaleDateString(undefined, {weekday:"long", month:"short", day:"numeric"}) + " at " + time;
+}
+function noteReminderMessage(text, ask){
+  sessionHold = true;
+  if(ask.kind === "list"){
+    var open = prefs.reminders.filter(function(r){ return !r.done; });
+    pushMsg({type:"companion", text: open.length
+      ? "Here's what I'm keeping time on: " + open.map(function(r){
+          return "“" + r.text + "” — " + reminderWhenWords(r.ts);
+        }).join("; ") + ". Say “cancel my reminders” and I'll clear them."
+      : "No reminders kept right now. Say “remind me at 9 to…” and I'll keep time with you."});
+    return;
+  }
+  if(ask.kind === "cancel"){
+    var n = prefs.reminders.filter(function(r){ return !r.done; }).length;
+    prefs.reminders = [];
+    savePrefs();
+    pushMsg({type:"companion", text: n
+      ? "Cleared — " + n + (n === 1 ? " reminder" : " reminders") + " let go. Nothing will name an hour at you."
+      : "Nothing to clear — no reminders were kept."});
+    return;
+  }
+  if(ask.kind === "when"){
+    pushMsg({type:"companion", text:"I can keep that time with you — tell me when: “remind me at 9”, “in an hour” (say “in 60 minutes”), or “tomorrow morning”."});
+    return;
+  }
+  prefs.reminders.push({id:uid(), ts:ask.ts, text:ask.text, done:false});
+  savePrefs();
+  pushMsg({type:"companion", text:"Kept. I'll bring it back here " + reminderWhenWords(ask.ts)
+    + " — “" + ask.text + "”. It lives on this phone; nobody else is told."});
+}
+function maybePostDueReminders(){
+  var now = Date.now(), changed = false;
+  prefs.reminders.forEach(function(r){
+    if(!r.done && r.ts <= now){
+      r.done = true; changed = true;
+      pushMsg({type:"companion", reminder:true,
+        text:"Keeping time with you — you asked me to bring this back: “" + r.text + "”. Here it is, no hurry attached."});
+      try{
+        if(typeof Notification !== "undefined" && Notification.permission === "granted")
+          new Notification("Ever Present", {body: r.text});
+      }catch(e){}
+    }
+  });
+  if(changed){ savePrefs(); render(); }
+  return changed;
+}
 function notAloneIn(text){
   var raw = String(text || "");
   var t = " " + raw.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ") + " ";
@@ -8907,6 +9018,13 @@ function sendThreadText(){
     render();
     return;
   }
+  var reminderAsk = parseReminderAsk(text);
+  if(reminderAsk){
+    pushMsg({type:"person", text:text});
+    noteReminderMessage(text, reminderAsk);
+    render();
+    return;
+  }
   var intent = detectIntent(text);
   if(intent){
     /* a request, not a pour: the companion brings the view as a card.
@@ -9075,6 +9193,8 @@ function bindThread(){
   bindAttachInput("threadAttachCamera", handleAttachFile);
   bindAttachInput("threadAttachVideo", handleAttachVideo);
   bindAttachInput("threadAttachAny", handleAttachAnyFile);
+  if(!window.__epReminderTimer)
+    window.__epReminderTimer = setInterval(function(){ maybePostDueReminders(); }, 60000);
   var talkBtn = el("threadTalk");
   if(talkBtn) talkBtn.addEventListener("click", function(){ startVoiceInput(); });
   var ta = el("threadInput");
@@ -9089,7 +9209,10 @@ function bindThread(){
       var m = threadMsgById(parts[0]);
       var act = parts[1];
       bumpDoor(act);
-      if(act === "showphoto" && m){ showPhotoToKeeper(m); }
+      if(act === "notifyask"){
+        try{ Notification.requestPermission().then(function(){ render(); }); }catch(e){}
+      }
+      else if(act === "showphoto" && m){ showPhotoToKeeper(m); }
       else if(act === "listen" && m){ speakText(m.text || ""); }
       else if(act === "voicetoggle"){
         prefs.voiceOn = !prefs.voiceOn; savePrefs();
@@ -11037,7 +11160,10 @@ function lockSettingsHTML(m){
    talked yet, one plain line rides the opening — the hour he set
    for himself, nothing about content, nothing about yesterday. */
 function reminderSettingsHTML(m){
-  var h = '<hr class="divider"><p style="margin:4px 0"><strong>Your reminder</strong></p>';
+  var h = '<hr class="divider"><p style="margin:4px 0"><strong>Your reminder</strong></p>'
+    + '<p class="small" style="margin:4px 0">You can also just ask in conversation — “remind me at 9 to…”, “check on me tomorrow morning”, “what reminders do I have?” Reminders live on this phone and come back here in the thread. A phone notification only ever fires if you grant that permission below; nobody else is ever told.</p>'
+    + (typeof Notification !== "undefined" && Notification.permission === "default"
+        ? '<div class="chiprow"><button type="button" class="chip" data-tchip="'+m.id+':notifyask">Allow reminder notifications</button></div>' : "");
   if(prefs.reminderHour >= 0){
     var hh = prefs.reminderHour;
     var label = ((hh + 11) % 12 + 1) + (hh < 12 ? " AM" : " PM");
