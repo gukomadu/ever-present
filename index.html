@@ -7691,7 +7691,7 @@ function noteVideoMessage(text, match){
 
 /* ---- image making (through Ever Present's server) ----
    The person asks, Keeper makes. The prompt goes through our
-   server to Google; the image that comes back is kept only on
+   server to fal.ai, the image service; the image that comes back is kept only on
    this phone (IndexedDB, like their photos). Live off = no
    images; a pasted own key does not switch images on — this
    door is the included path only, and it says so plainly. */
@@ -7914,7 +7914,7 @@ function maybePostDueReminders(){
 
 /* ---- live lookup, with sources ----
    Only on an explicit ask. The question goes through Ever
-   Present's server to Google's search-grounded service; the
+   Present's server to Tavily, the search service; the
    answer carries only the source links that service returned —
    never a link from memory. If it cannot check, it says so. */
 function lookupAskIn(text){
@@ -7926,7 +7926,7 @@ function lookupAskIn(text){
 function noteLookupMessage(text, query){
   sessionHold = true;
   if(!liveUseBackend()){
-    pushMsg({type:"companion", text:"I can't look things up while live is off — looking up sends your question through Ever Present's server to Google, and off means everything stays on this phone."});
+    pushMsg({type:"companion", text:"I can't look things up while live is off — looking up sends your question through Ever Present's server to Tavily, and off means everything stays on this phone."});
     return;
   }
   pushMsg({type:"typing"});
@@ -11471,7 +11471,7 @@ function liveSettingsHTML(m){
       + esc(companionDisplayName()) + ' sends the packet you can read under “See what '
       + esc(companionDisplayName()) + ' reads” through Ever Present’s server to Google’s paid Gemini service. '
       + 'Your record itself stays on this phone. You can turn live off below; off = everything stays on this phone, and the companion answers in its simpler way.</p>';
-    h += '<p class="small" style="margin:4px 0">Images work the same way: when you ask for an image, your words for it go through Ever Present’s server to Google, and the image that comes back is kept only on this phone. When you show a photo, it goes the same way for that one reply and is not stored on the server. Live off turns all of it off. Looking something up works the same way: your question goes through our server to Google, and the answer carries its sources.</p>';
+    h += '<p class="small" style="margin:4px 0">Images work the same way: when you ask for an image, your words for it go through Ever Present’s server to fal.ai, the image service, and the image that comes back is kept only on this phone. When you show a photo, it goes through our server to Google for that one reply and is not stored on the server. Live off turns all of it off. Looking something up: your question goes through our server to Tavily, the search service, and the answer carries its sources.</p>';
     h += '<p class="small" style="margin:4px 0">Optional: paste your own key below and it is used instead of Ever Present’s server. Your key stays on this phone.</p>';
   } else {
     h += '<p class="small" style="margin:4px 0">Your key stays on this phone. Turning this on sends what you say here to '
