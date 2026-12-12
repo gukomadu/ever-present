@@ -997,8 +997,9 @@ var liveai    = storeLoad(K.liveai, liveaiBlank);
 if(!liveai || typeof liveai !== "object") liveai = liveaiBlank();
 if(liveai.provider !== "openai" && liveai.provider !== "gemini") liveai.provider = "anthropic";
 if(typeof liveai.key !== "string") liveai.key = "";
-if(!liveai.model) liveai.model = liveai.provider === "openai" ? "gpt-4o" : liveai.provider === "gemini" ? "gemini-2.5-flash" : "claude-sonnet-4-5";
+if(!liveai.model) liveai.model = liveai.provider === "openai" ? "gpt-4o" : liveai.provider === "gemini" ? "gemini-flash-latest" : "claude-sonnet-4-5";
 liveai.on = !!liveai.on;
+liveai.liveOff = !!liveai.liveOff; /* explicit off, honored by the included-live backend path below */
 var connections = storeLoad(K.connections, connectionsBlank);
 if(!connections || typeof connections !== "object") connections = connectionsBlank();
 if(!connections.shown) connections.shown = {};
@@ -7728,18 +7729,42 @@ function notePourMessage(ev){
      filing is being proposed — the playback stands alone there */
   if(!maybePostWordlessDoor(text) && !maybePostMusicOffer(text) && !maybePostMomentDoor(text) && !proposalWouldFire(text)) maybePostCareKeep(text); /* v2.7 (#18) */
 }
-/* ================= the live voice (optional, bring-your-own-key) =================
+/* ================= the live voice =================
    The split is the design: THE CODE keeps the record — filing,
    figuring, doors, cards — and the model only talks back. A reply
    from the model is conversation, never an action: it files,
-   closes, counts and erases nothing. The key lives only in
-   localStorage on this device; it is never logged and never
-   exported. Any failure falls back to the plain template ack. */
-var LIVEAI_DEFAULT_MODELS = {anthropic:"claude-sonnet-4-5", openai:"gpt-4o", gemini:"gemini-2.5-flash"};
+   closes, counts and erases nothing. Any failure falls back to
+   the plain template ack.
+   Two transports, one packet: (1) INCLUDED LIVE — Ever Present's
+   own backend (a Cloudflare Worker holding the key server-side;
+   see sz-lab/ep-live-backend) so live Keeper works for everyone
+   with no key pasted; (2) BRING-YOUR-OWN-KEY — a key the person
+   pastes in Settings, stored only in localStorage on this device,
+   never logged and never exported, which overrides the backend.
+   EP_LIVE_BACKEND_URL is "" until the backend is deployed: empty
+   means the backend path is disabled and behavior is exactly the
+   bring-your-own-key behavior. Setting it to the Worker URL at
+   deploy time is the whole switch. */
+var EP_LIVE_BACKEND_URL = "https://ep-live-backend.ever-present.workers.dev";
+var LIVEAI_DEFAULT_MODELS = {anthropic:"claude-sonnet-4-5", openai:"gpt-4o", gemini:"gemini-flash-latest"};
 var sessionLiveFailNote = false;
 var liveChain = Promise.resolve();
-function liveOn(){
+function liveBackendAvailable(){
+  return typeof EP_LIVE_BACKEND_URL === "string" && EP_LIVE_BACKEND_URL.trim() !== "";
+}
+function liveByoOn(){
   return !!(liveai && liveai.on && (liveai.key || "").trim() && (liveai.model || "").trim());
+}
+function liveUseBackend(){
+  if(!liveBackendAvailable() || !liveai || liveai.liveOff) return false;
+  if(liveByoOn()) return false; /* a pasted own key, switched on, is the override */
+  /* a saved key switched off is a person who turned live off —
+     the included path must not silently turn it back on */
+  if((liveai.key || "").trim() && !liveai.on) return false;
+  return true;
+}
+function liveOn(){
+  return liveByoOn() || liveUseBackend();
 }
 function liveProviderLabel(){
   if(liveai && liveai.provider === "openai") return "OpenAI";
@@ -8296,6 +8321,30 @@ function liveFetch(url, opts){
 function fetchLiveReply(){
   var packet = buildLivePacket();
   if(!packet.messages.length) return Promise.resolve(null);
+  if(liveUseBackend()){
+    /* included live: the same packet, through Ever Present's
+       server, which holds the key and fixes the model/budget.
+       The failure note never says "check my key" — there is no
+       key of theirs in this path to check. */
+    return liveFetch(EP_LIVE_BACKEND_URL.replace(/\/+$/, "") + "/live", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({system:packet.system, messages:packet.messages})
+    }).then(function(r){
+      if(!r.ok){
+        noteLiveKeyFailure("Ever Present’s live server answered " + r.status);
+        return null;
+      }
+      return r.json();
+    }).then(function(j){
+      if(j == null) return null;
+      var t = (j && typeof j.text === "string") ? j.text.trim() : "";
+      return t || null;
+    }).catch(function(){
+      noteLiveKeyFailure("Ever Present’s live server couldn’t be reached");
+      return null;
+    });
+  }
   var req, parse;
   if(liveai.provider === "openai" || liveai.provider === "gemini"){
     /* v3.10: Gemini rides this same chat-completions shape through
@@ -8880,10 +8929,19 @@ function bindThread(){
         render();
       }
       else if(act === "livetoggle"){
-        liveai.on = !liveai.on;
+        if(liveBackendAvailable() ? liveOn() : liveai.on){
+          /* turning off turns BOTH paths off — the included
+             backend must not take over the moment a pasted key
+             is switched off */
+          liveai.on = false;
+          liveai.liveOff = true;
+        } else {
+          liveai.liveOff = false;
+          liveai.on = true;
+          if(!liveBackendAvailable() && !(liveai.key || "").trim())
+            pushMsg({type:"companion", text:"I need a key before the live voice works — paste yours in Settings and save it, and I’ll answer like a person."});
+        }
         saveLiveai();
-        if(liveai.on && !(liveai.key || "").trim())
-          pushMsg({type:"companion", text:"I need a key before the live voice works — paste yours in Settings and save it, and I’ll answer like a person."});
         render();
       }
       else if(act === "ladder"){ ladderReturn = "home"; go("ladder"); }
@@ -10851,24 +10909,39 @@ function settingsCardHTML(m){
   return cardBubble("Ever Present · Settings", h);
 }
 /* ---- the live companion section of the settings card ----
-   Bring-your-own-key: the key is stored only in localStorage on
-   this device, never logged, never exported. Off by default: with
-   it off, nothing the person says leaves the phone at all. */
+   Included live (when the backend URL is set): no key needed, on
+   by default, off is the person's to choose and is honored.
+   Bring-your-own-key stays as an optional override: that key is
+   stored only in localStorage on this device, never logged,
+   never exported. With live off, nothing the person says leaves
+   the phone at all. */
 function liveSettingsHTML(m){
   var L = liveai || liveaiBlank();
   var prov = liveProviderLabel();
+  var backend = liveBackendAvailable();
+  var shownOn = backend ? liveOn() : !!L.on;
   var h = '<hr class="divider"><p style="margin:4px 0"><strong>Live companion</strong></p>';
-  h += '<p class="small" style="margin:4px 0">Your key stays on this phone. Turning this on sends what you say here to '
-    + esc(prov) + ' so your companion can answer like a person. Off = everything stays on this phone, and the companion answers in its simpler way.</p>';
+  if(backend){
+    h += '<p class="small" style="margin:4px 0">Live is included — no key needed. To answer like a person, '
+      + esc(companionDisplayName()) + ' sends the packet you can read under “See what '
+      + esc(companionDisplayName()) + ' reads” through Ever Present’s server to Google’s paid Gemini service. '
+      + 'Your record itself stays on this phone. You can turn live off below; off = everything stays on this phone, and the companion answers in its simpler way.</p>';
+    h += '<p class="small" style="margin:4px 0">Optional: paste your own key below and it is used instead of Ever Present’s server. Your key stays on this phone.</p>';
+  } else {
+    h += '<p class="small" style="margin:4px 0">Your key stays on this phone. Turning this on sends what you say here to '
+      + esc(prov) + ' so your companion can answer like a person. Off = everything stays on this phone, and the companion answers in its simpler way.</p>';
+  }
   if(L.provider === "gemini"){
     /* v3.10: the honest free-tier note — shown for Gemini only,
-       never for the paid providers */
-    h += '<p class="small" style="margin:4px 0">One honest note: on Gemini’s free tier, Google can use what is sent here to improve its products — so this one is best for testing the live voice.</p>';
+       never for the paid providers. It is about a pasted own key;
+       the included path runs on the paid service named above. */
+    h += backend
+      ? '<p class="small" style="margin:4px 0">One honest note about your own key: on Gemini’s free tier, Google can use what is sent here to improve its products — so a free key is best for testing the live voice.</p>'
+      : '<p class="small" style="margin:4px 0">One honest note: on Gemini’s free tier, Google can use what is sent here to improve its products — so this one is best for testing the live voice.</p>';
   }
-  h += '<p class="small muted" style="margin:4px 0">Live voice: <strong>' + (L.on ? "On" : "Off") + '</strong>'
-    + ' · Provider: ' + esc(prov)
-    + ' · Model: ' + esc(L.model || "—")
-    + '<br>Key: ' + ((L.key || "").trim() ? "saved on this phone" : "not set yet") + '</p>';
+  h += '<p class="small muted" style="margin:4px 0">Live voice: <strong>' + (shownOn ? "On" : "Off") + '</strong>'
+    + (backend && liveUseBackend() ? ' · Included, through Ever Present’s server' : ' · Provider: ' + esc(prov) + ' · Model: ' + esc(L.model || "—"))
+    + '<br>Key: ' + ((L.key || "").trim() ? "saved on this phone" : (backend ? "none needed" : "not set yet")) + '</p>';
   h += '<div class="chiprow">'
     + '<button type="button" class="chip'+(L.provider === "anthropic" ? " on" : "")+'" data-tchip="'+m.id+':liveprov:anthropic">Anthropic</button>'
     + '<button type="button" class="chip'+(L.provider === "openai" ? " on" : "")+'" data-tchip="'+m.id+':liveprov:openai">OpenAI</button>'
@@ -10879,7 +10952,7 @@ function liveSettingsHTML(m){
   h += '<input type="text" class="txt" id="liveModel-'+m.id+'" value="'+esc(L.model || "")+'" placeholder="Model name" autocomplete="off" aria-label="Model name">';
   h += '<div class="chiprow">'
     + '<button type="button" class="chip" data-tchip="'+m.id+':livesave">Save key &amp; model</button>'
-    + '<button type="button" class="chip" data-tchip="'+m.id+':livetoggle">' + (L.on ? "Turn live voice off" : "Turn live voice on") + '</button></div>';
+    + '<button type="button" class="chip" data-tchip="'+m.id+':livetoggle">' + (shownOn ? "Turn live voice off" : "Turn live voice on") + '</button></div>';
   /* v2.3 §6: the packet viewer — before a single token is spent,
      he can read the EXACT packet the live voice would be sent,
      built by buildLivePacket itself (no second implementation) */
@@ -10904,7 +10977,7 @@ function exportRecord(){
     try{ val = JSON.parse(raw); }catch(e){ val = raw; }
     if(key === K.liveai && val && typeof val === "object"){
       /* the live-companion settings travel with the record — the key itself never does */
-      val = {provider: val.provider, model: val.model, on: !!val.on};
+      val = {provider: val.provider, model: val.model, on: !!val.on, liveOff: !!val.liveOff};
     }
     data[key] = val;
   });
