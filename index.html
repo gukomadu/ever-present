@@ -904,6 +904,16 @@ function esc(s){
     .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
     .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
+/* companion-message links: escape first, then linkify https URLs
+   only — message text can never inject markup, and a link is
+   tappable exactly as written (rel noopener, new tab). */
+function linkifyText(s){
+  return esc(s).replace(/https:\/\/[^\s<]+/g, function(u){
+    var trail = "";
+    while(/[.,!?;:)\]]$/.test(u)){ trail = u.slice(-1) + trail; u = u.slice(0, -1); }
+    return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>' + trail;
+  });
+}
 function uid(){ return "id" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 function el(id){ return document.getElementById(id); }
 function fmtDate(ts){ /* ported from the local product build (ledgerFmt) */
@@ -5557,7 +5567,7 @@ function threadMsgHTML(m){
     return '<div class="msg them"><div class="bubble"><span class="tdots" aria-label="Your companion is thinking"><span></span><span></span><span></span></span></div></div>';
   }
   if(m.type === "companion"){
-    var ch = '<div class="msg them"><div class="bubble">'+esc(m.text);
+    var ch = '<div class="msg them"><div class="bubble">'+linkifyText(m.text);
     /* the briefing's one door, carried as options (v2.2): the
        fork is tappable, and once answered the chips rest */
     if(m.doorClaimId && !m.doorDone){
@@ -7493,6 +7503,110 @@ var NOT_ALONE_STOCK = [
    "anyone else" must arrive with the experience in the sentence
    (going through it, dealing with it, hearing, the same thing),
    so ordinary questions about other people never land here. */
+
+/* ---- THE VERIFIED LINK SHELF ----
+   Links Keeper may send in conversation. Every entry was checked
+   live before it was shelved (2026-12-11); provenance rides each
+   one. Keeper sends ONLY these links, exactly as written — never
+   a link from memory, never shortened, never invented. Written
+   pieces are labelled written; films are labelled films. */
+var EP_VIDEO_SHELF = [
+  {id:"longden-ted", person:"Eleanor Longden", kind:"video",
+   title:"The voices in my head — TED talk (2013)",
+   url:"https://www.ted.com/talks/eleanor_longden_the_voices_in_my_head",
+   note:"Her own account: a narrator voice turned hostile, and she learned to listen to what the voices carried."},
+  {id:"longden-mia", person:"Eleanor Longden", kind:"written interview",
+   title:"The Future of Mental Health interview (Mad in America, 2016)",
+   url:"https://www.madinamerica.com/2016/02/the-future-of-mental-health-interview-series-eleanor-longden/",
+   note:"Recovery as reconnection and solidarity, in her words."},
+  {id:"coleman-herald", person:"Ron Coleman", kind:"written interview",
+   title:"Conversation with ourselves — NZ Herald interview (2011)",
+   url:"https://hearingvoices.org.nz/2011/06/03/conversation-with-ourselves-an-interview-with-ron-coleman-nz-herald/",
+   note:"Negotiating with voices and taking back the terms; his testimony, kept as legacy."},
+  {id:"dillon-movement", person:"Jacqui Dillon", kind:"written",
+   title:"The Hearing Voices Movement: Beyond Critiquing the Status Quo (2013)",
+   url:"https://www.hearing-voices.org/news/the-hearing-voices-movement/",
+   note:"Not “what is wrong with you?” but “what has happened to you?”"},
+  {id:"bullimore-hexi", person:"Peter Bullimore", kind:"written interview",
+   title:"Peter Bullimore interview (HEXI, University of Oxford)",
+   url:"https://hexi.ox.ac.uk/experiences-psychosis/pete-interview-05",
+   note:"The Maastricht work in Bradford — “We are like their scribes.”"},
+  {id:"waddingham-belfast", person:"Rai Waddingham", kind:"written interview",
+   title:"Belfast Telegraph interview (Behind the Label)",
+   url:"https://www.behindthelabel.co.uk/belfast-telegraph-voices/",
+   note:"About thirteen voices, and choosing how to respond to them."},
+  {id:"waddingham-metro", person:"Rai Waddingham", kind:"written interview",
+   title:"“Believing me is crucial” — The Metro (2018)",
+   url:"https://www.behindthelabel.co.uk/metro-article-hearing-voices/",
+   note:"Being believed, named plainly."},
+  {id:"may-films", person:"Rufus May", kind:"films",
+   title:"Engaging with Voices — free film series",
+   url:"https://openmindedonline.com/portfolio/engaging-with-voices-videos/",
+   note:"Short films on making the relationship with voices more equal."},
+  {id:"may-article", person:"Rufus May", kind:"written",
+   title:"Helping people to constructively engage with voices (2019)",
+   url:"https://recoveryfrompsychosis.org/2019/04/helping-people-to-constructively-engage-with-voices/",
+   note:"Consent first, then dialogue — with Dirk Corstens and Eleanor Longden."},
+  {id:"hall-story", person:"Will Hall", kind:"written",
+   title:"Will Hall's recovery story (National Empowerment Center)",
+   url:"https://power2u.org/will-halls-recovery-story/",
+   note:"His own written account; community and connection at the center."},
+  {id:"mazel-carlton", person:"Caroline Mazel-Carlton", kind:"written",
+   title:"The Happiest Man in the World (Nautilus)",
+   url:"https://nautil.us/the-happiest-man-in-the-world-430288/",
+   note:"Frank the voice, and meaning-first questions."},
+  {id:"vonnegut-speech", person:"Mark Vonnegut", kind:"written speech",
+   title:"NAMI convention speech (2003)",
+   url:"https://www.whitings-writings.com/diatribes/mark_vonnegut.htm",
+   note:"His own telling, in his own words."},
+  {id:"wang-transcript", person:"Esme Weijun Wang", kind:"written transcript",
+   title:"Depresh Mode interview transcript (episode 236)",
+   url:"https://maximumfun.org/transcripts/depresh-mode/transcript-depresh-mode-with-john-moe-ep-236-esme-weijun-wangs-mind-convinced-her-she-was-dead-and-in-the-afterlife/",
+   note:"Transcript of her interview; carries heavy material, named here so it is a choice."}
+];
+function videoShelfPacketText(){
+  return "=== THE VERIFIED LINK SHELF ===\n"
+    + "The only links you may ever send. When they ask for a video/talk/film or something to watch or read from people who hear voices, send one exactly as written, with the name and what it is. Never invent or shorten a link; never call a written piece a video.\n"
+    + EP_VIDEO_SHELF.map(function(v){
+        return "- " + v.person + " (" + v.kind + "): " + v.url;
+      }).join("\n");
+}
+function videoShelfMatch(text){
+  var t = " " + String(text || "").toLowerCase() + " ";
+  var asks = /\b(video|watch|film|talk|link|ted|youtube|something to (watch|read|listen))\b/.test(t);
+  if(!asks) return null;
+  for(var i = 0; i < EP_VIDEO_SHELF.length; i++){
+    var v = EP_VIDEO_SHELF[i];
+    var surname = v.person.split(" ").pop().toLowerCase();
+    if(t.indexOf(surname) !== -1) return v;
+  }
+  if(/\b(video|watch|film|talk|ted)\b/.test(t)) return EP_VIDEO_SHELF[0];
+  return "choice";
+}
+function videoShelfLine(v){
+  return "Here is one from the shelf — " + v.person + ", " + v.title + " (" + v.kind + "). "
+    + v.note + " " + v.url;
+}
+function noteVideoMessage(text, match){
+  sessionHold = true;
+  var line = (match === "choice")
+    ? "I keep a small shelf of verified links — published accounts from people who hear voices. Three doors: "
+      + videoShelfLine(EP_VIDEO_SHELF[0]) + " Or the films: " + EP_VIDEO_SHELF[7].person + ", "
+      + EP_VIDEO_SHELF[7].title + " — " + EP_VIDEO_SHELF[7].url
+      + " Or tell me a name — Longden, Coleman, Dillon, Bullimore, Waddingham, May, Hall — and I will bring theirs."
+    : videoShelfLine(match);
+  if(liveOn()){
+    queueOrgNote("They asked for a video/link. Answer with the verified shelf only — this one fits: " + line
+      + " Send the link exactly as written; never invent or shorten a link.");
+    sessionAckStreak = false;
+    sessionLiveFloorText = text;
+    sessionLiveFloorLine = line;
+    requestLiveReply();
+    return;
+  }
+  sessionAckStreak = false;
+  pushMsg({type:"companion", noticed:true, fbKind:"videoshelf", text:line});
+}
 function notAloneIn(text){
   var raw = String(text || "");
   var t = " " + raw.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ") + " ";
@@ -8193,7 +8307,7 @@ function buildKnowledgeBaseSection(capOverride, briefOnly){
   return L.join("\n");
 }
 /* §6 (packet diet): the system packet's ceiling. Sections are assembled in strict priority order — (1) the constitution, never cut; (2) organizing state and the organizing notes; (3) the record ESSENTIALS (map pieces with seeings, glossary, playlist, open claims, checked claims, the figured tallies); (4) the record's journey tail (themes across days, life threads, journal-day lines); (5) the matched knowledge set. If the whole exceeds the ceiling, the journey tail is thinned first — the essentials always ride. The ceiling is arithmetic, not preference: the minimum that fits a fresh record's floor (the constitution itself, which cannot be thinned) and the rich stress seed's floor, with a small margin; the ladder stops at the first rung that fits, and the diet's priority order is unchanged at every ceiling. */
-var EP_SYSTEM_CEILING = 26700;
+var EP_SYSTEM_CEILING = 28300; /* 2026-12-11: +1,600 for the verified link shelf riding the packet tail; still under the backend's 30,000 system cap */
 function buildLivePacket(){
   var tail = "";
   /* organizing notes: the facts figured at this message's moment,
@@ -8244,6 +8358,7 @@ function buildLivePacket(){
   } else {
     tail += "\n\n=== ORGANIZING ===\nMode: closed. If they begin laying something out — sorting a scene piece by piece — help them organize (see the constitution): mirror the structure, hold the pieces, offer placements, and close nothing they haven't closed.";
   }
+  tail += "\n\n" + videoShelfPacketText();
   /* assembly, in the §6 priority order: constitution (never cut) → record → matched knowledge → the state tail; over the ceiling, the record rebuilds essentials-only (its journey tail thins). If the essentials rebuild alone may no longer reach the ceiling, the matched bank (priority 5, last) thins next, to 3 items, then to the single best match alone, before anything above it is touched. The ladder extends in the same order: the bank's best match rides in the short form (the bank is exhausted first, as priority 5), and only then does the digest's own hard cap step down — 3200, 2200, 1500, 1100, 950, 800, 500, 350, 250, 150, 100, 50 — each stage keeping the digest's head (the map first, as the essentials order has always run) and its truncation marker, with a final rung where the bank rides as its header alone. The constitution is never cut, at any stage. */
   var constitution = liveConstitution();
   var kb = buildKnowledgeBaseSection();
@@ -8580,6 +8695,15 @@ function sendThreadText(){
        one witness at a time) is in noteNotAloneMessage. */
     pushMsg({type:"person", text:text});
     noteNotAloneMessage(text);
+    render();
+    return;
+  }
+  var videoMatch = videoShelfMatch(text);
+  if(videoMatch){
+    /* a request to watch/read from the bench: answered from the
+       verified shelf only, never filed as material */
+    pushMsg({type:"person", text:text});
+    noteVideoMessage(text, videoMatch);
     render();
     return;
   }
