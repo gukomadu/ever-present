@@ -5542,6 +5542,12 @@ function threadMsgHTML(m){
     if(!mediaClipById(m.clipId) && !mediaURLCache[m.clipId]) return "";
     return '<div class="msg me"><div class="bubble photo"><img data-media-src="'+m.clipId+'" alt="A photo you attached"></div></div>';
   }
+  if(m.type === "genimage"){
+    if(!mediaClipById(m.clipId) && !mediaURLCache[m.clipId]) return "";
+    return '<div class="msg them"><div class="bubble photo"><img data-media-src="'+m.clipId+'" alt="An image your companion made for you">'
+      + (m.prompt ? '<div class="small muted" style="margin-top:4px">'+esc(m.prompt)+'</div>' : '')
+      + '</div></div>';
+  }
   if(m.type === "video"){
     /* his attached video, in the talk (v1.26): the player IS
        the message, in the same plum-framed media family as
@@ -7607,6 +7613,60 @@ function noteVideoMessage(text, match){
   sessionAckStreak = false;
   pushMsg({type:"companion", noticed:true, fbKind:"videoshelf", text:line});
 }
+
+/* ---- image making (through Ever Present's server) ----
+   The person asks, Keeper makes. The prompt goes through our
+   server to Google; the image that comes back is kept only on
+   this phone (IndexedDB, like their photos). Live off = no
+   images; a pasted own key does not switch images on — this
+   door is the included path only, and it says so plainly. */
+function imageAskIn(text){
+  var m = String(text || "").match(/^\s*(?:please\s+)?(?:draw|paint|sketch|make|create|generate)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|drawing|painting|illustration)?\s*(?:of\s+)?(.+)$/i);
+  if(!m) return null;
+  var prompt = (m[1] || "").trim();
+  if(!prompt || prompt.length < 3) return null;
+  if(!/\b(image|picture|drawing|painting|illustration|draw|paint|sketch)\b/i.test(text)) return null;
+  return prompt.slice(0, 1000);
+}
+function base64ToBlob(data, mime){
+  var bin = atob(data), bytes = new Uint8Array(bin.length);
+  for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], {type: mime || "image/png"});
+}
+function noteImageMessage(text, prompt){
+  sessionHold = true;
+  if(!liveUseBackend()){
+    pushMsg({type:"companion", text:"I can't make images while live is off — image making goes through Ever Present's server, and off means everything stays on this phone. Turn live on in Settings and ask me again."});
+    return;
+  }
+  pushMsg({type:"typing"});
+  render();
+  liveFetch(EP_LIVE_BACKEND_URL.replace(/\/+$/, "") + "/image", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({prompt: prompt})
+  }).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      thread.messages = thread.messages.filter(function(m){ return m.type !== "typing"; });
+      if(r.ok && j.image && j.image.data){
+        var blob = base64ToBlob(j.image.data, j.image.mime);
+        var clip = {id:uid(), kind:"genimage", ts:Date.now(), label:""};
+        media.clips.push(clip); saveMedia();
+        try{ mediaURLCache[clip.id] = URL.createObjectURL(blob); }catch(e){}
+        try{ var pp = EPMedia.put({id:clip.id, kind:"genimage", mime:j.image.mime, ts:clip.ts, label:""}, blob);
+             if(pp && pp.catch) pp.catch(function(){}); }catch(e){}
+        pushMsg({type:"genimage", clipId:clip.id, prompt:prompt});
+        pushMsg({type:"companion", text:"Here — made for you. It's kept on this phone, with your photos."});
+      } else {
+        pushMsg({type:"companion", text:"I couldn't make that image just now — the image service didn't answer. Nothing was kept or sent anywhere else. Ask me again in a bit."});
+      }
+      render();
+    });
+  }).catch(function(){
+    thread.messages = thread.messages.filter(function(m){ return m.type !== "typing"; });
+    pushMsg({type:"companion", text:"I couldn't reach the image service just now. Nothing was kept. Ask me again in a bit."});
+    render();
+  });
+}
 function notAloneIn(text){
   var raw = String(text || "");
   var t = " " + raw.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").replace(/\s+/g, " ") + " ";
@@ -8704,6 +8764,13 @@ function sendThreadText(){
        verified shelf only, never filed as material */
     pushMsg({type:"person", text:text});
     noteVideoMessage(text, videoMatch);
+    render();
+    return;
+  }
+  var imagePrompt = imageAskIn(text);
+  if(imagePrompt){
+    pushMsg({type:"person", text:text});
+    noteImageMessage(text, imagePrompt);
     render();
     return;
   }
@@ -11050,6 +11117,7 @@ function liveSettingsHTML(m){
       + esc(companionDisplayName()) + ' sends the packet you can read under “See what '
       + esc(companionDisplayName()) + ' reads” through Ever Present’s server to Google’s paid Gemini service. '
       + 'Your record itself stays on this phone. You can turn live off below; off = everything stays on this phone, and the companion answers in its simpler way.</p>';
+    h += '<p class="small" style="margin:4px 0">Images work the same way: when you ask for an image, your words for it go through Ever Present’s server to Google, and the image that comes back is kept only on this phone. When you show a photo, it goes the same way for that one reply and is not stored on the server. Live off turns all of it off.</p>';
     h += '<p class="small" style="margin:4px 0">Optional: paste your own key below and it is used instead of Ever Present’s server. Your key stays on this phone.</p>';
   } else {
     h += '<p class="small" style="margin:4px 0">Your key stays on this phone. Turning this on sends what you say here to '
